@@ -1,0 +1,11 @@
+# Gate-level run: synthesized IHP sg13g2 netlist instead of RTL.
+# yosys -s ../../scripts/synth_area.ys must have produced /tmp/gl/netlist.v
+SIM ?= icarus
+TOPLEVEL_LANG = verilog
+VERILOG_SOURCES = $(CURDIR)/tb_chip.v /tmp/ihp/sg13g2_udp.v /tmp/ihp/sg13g2_stdcell_func.v /tmp/gl/netlist.v
+COMPILE_ARGS += -DFUNCTIONAL -DSIM -DUNIT_DELAY=\#0
+SIM_BUILD = sim_build/gl
+TOPLEVEL = tb_chip
+COCOTB_TEST_MODULES ?= test_smoke
+export PYTHONPATH := $(CURDIR)/../../tools:$(CURDIR)
+include $(shell cocotb-config --makefiles)/Makefile.sim

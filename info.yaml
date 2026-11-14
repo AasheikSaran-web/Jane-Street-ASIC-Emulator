@@ -1,0 +1,79 @@
+# Tiny Tapeout project information
+project:
+  title:        "Protocol Emulator (microcode lanes)"      # Project title
+  author:       ""      # TODO: fill in      # Your name
+  discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
+  description:  "Reprogrammable protocol emulator: 3 horizontal-microcode lanes, programmable pin crossbar, programmable-polynomial CRC"      # One line description of what your project does
+  language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
+  clock_hz:     60000000       # Clock frequency in Hz (or 0 if not applicable)
+
+  # How many tiles your design occupies? A single tile is about 167x108 uM.
+  tiles: "8x4"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2 or 8x2
+
+  # Your top module name must start with "tt_um_". Make it unique by including your github username:
+  top_module:  "tt_um_protoemu"
+
+  # List your project's source files here.
+  # Source files must be in ./src and you must list each source file separately, one per line.
+  # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
+  source_files:
+    - "lane.v"
+    - "host_if.v"
+    - "crc_lut.v"
+    - "linerx.v"
+    - "lanex.v"
+    - "serv_aligner.v"
+    - "serv_alu.v"
+    - "serv_bufreg.v"
+    - "serv_bufreg2.v"
+    - "serv_compdec.v"
+    - "serv_csr.v"
+    - "serv_ctrl.v"
+    - "serv_decode.v"
+    - "serv_immdec.v"
+    - "serv_mem_if.v"
+    - "serv_rf_if.v"
+    - "serv_rf_ram.v"
+    - "serv_rf_ram_if.v"
+    - "serv_rf_top.v"
+    - "serv_state.v"
+    - "serv_top.v"
+    - "serv_rom.v"
+    - "serv_host.v"
+    - "project.v"
+
+# The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
+# This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
+pinout:
+  # Inputs
+  ui[0]: "H_NIB0"
+  ui[1]: "H_NIB1"
+  ui[2]: "H_NIB2"
+  ui[3]: "H_NIB3"
+  ui[4]: "H_VALID"
+  ui[5]: "LANE_IN_A"
+  ui[6]: "LANE_IN_B"
+  ui[7]: "LANE_IN_C"
+
+  # Outputs
+  uo[0]: "H_RESP0"
+  uo[1]: "H_RESP1"
+  uo[2]: "H_RESP2"
+  uo[3]: "H_RESP3"
+  uo[4]: "H_RESP_VALID"
+  uo[5]: "LANE_OUT_A"
+  uo[6]: "LANE_OUT_B"
+  uo[7]: "LANE_OUT_C"
+
+  # Bidirectional pins
+  uio[0]: "LANE_IO0"
+  uio[1]: "LANE_IO1"
+  uio[2]: "LANE_IO2"
+  uio[3]: "LANE_IO3"
+  uio[4]: "LANE_IO4"
+  uio[5]: "LANE_IO5"
+  uio[6]: "LANE_IO6"
+  uio[7]: "LANE_IO7"
+
+# Do not change!
+yaml_version: 6
