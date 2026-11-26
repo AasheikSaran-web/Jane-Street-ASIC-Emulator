@@ -19,7 +19,7 @@ project:
   source_files:
     - "lane.v"
     - "host_if.v"
-    - "crc_lut.v"
+    - "crc_engine.v"
     - "linerx.v"
     - "lanex.v"
     - "serv_aligner.v"

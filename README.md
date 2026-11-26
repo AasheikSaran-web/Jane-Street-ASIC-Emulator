@@ -30,6 +30,10 @@ python3 -m venv .venv && .venv/bin/pip install -r test/requirements.txt
 scripts/run_all_tests.sh        # lane-vs-model random, protocol tests, TT test entry, mutation testing
 ```
 
+Design rule: the hardware provides GENERIC primitives (microcode lanes, a general CRC engine, programmable
+edge detectors, a programmable clock-recovering symbol decoder, a timer-capture step); a protocol is only a
+configuration plus a program, never a hardware mode. See `docs/holdout.md`.
+
 Architecture: 3 four-pin lanes + 1 wide lane (8 pins, 32 steps, multi-pin shift, START/STOP events) + hardware
 line receiver (USB-LS / 10BASE-T clock recovery) + CRC unit + SERV generator. Wide-lane protocols: SPI dual/quad,
 I2S, I2C target (`docs/lanex_spec.md`, `docs/linerx.md`).

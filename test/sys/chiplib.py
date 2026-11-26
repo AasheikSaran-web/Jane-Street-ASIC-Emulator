@@ -200,3 +200,18 @@ def status_rxcount(st):
 
 def status_txcount(st):
     return (st >> 9) & 7
+
+
+# ---- general CRC engine (Rocksoft model): 0xD0 value, 0xD1 data, 0xD3 poly, 0xD4 cfg
+async def crc_configure(c, width, poly, refin=False, refout=False, nbits=8):
+    await c.write(0x0D3, poly)
+    await c.write(0x0D4, (width - 1) | (int(refin) << 5) | (int(refout) << 6) | ((nbits - 1) << 7))
+
+
+async def crc_run(c, data, init, xorout=0, width=32):
+    await c.write(0x0D0, init)
+    for b in data:
+        await c.write(0x0D1, b)
+    while (await c.read(0x0D2)) & 1:                      # poll busy, as a real host must
+        pass
+    return ((await c.read(0x0D0)) ^ xorout) & ((1 << width) - 1)

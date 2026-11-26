@@ -35,3 +35,16 @@ on the synthesized gate-level netlist. See `docs/verification.md`.
 Measured limits: SPI master half-period >= 4 clocks; SPI slave >= 8 clocks;
 sustained UART TX throughput bounded by the host byte-push rate (~15 clocks per
 byte) because the TX FIFO is 4 deep.
+
+## Hold-out protocols (never considered during design) - see docs/holdout.md
+WS2812, HD44780 (4-bit), PDM microphone, DMX512, UART autobaud, pulse-width measurement: all pass; the autobaud
+probe exposed the missing time-measurement primitive, now added generically (`CAPTURE`).
+
+## Generic primitives (protocols are configuration + program, not hardware modes)
+* **CRC engine:** any width 1-32, any polynomial, either bit order, reflect options; 15 catalogue algorithms
+  (CRC-32, -32C, -16 variants, CRC-15 CAN, CRC-5 USB, CRC-8, -7, -12, -24) match published check values (`test_crc`).
+* **Line receiver:** configured by code / polarity / pins / start and end symbol / interval; used for low-speed USB and
+  10BASE-T *and* for inverted two-phase, NRZI (opposite sense), plain NRZ and a B-only two-pin code (`test_linerx`).
+* **Edge detectors:** two programmable detectors; the I2C target is just one configuration of them.
+* **SERV generator (`fw/gen.c`):** a library of *example* programs (Jane Street asks for example programs); it is not
+  part of the protocol-agnostic architecture claim.

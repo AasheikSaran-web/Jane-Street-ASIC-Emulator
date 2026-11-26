@@ -9,19 +9,25 @@ import programs as P
 import protocols as PR
 from chiplib import *
 from protocol_models import (ManchesterDecoder, NocConsumer, Ps2Host, UsbLsDecoder,
-                             crc16_usb, crc32_ref, make_table16)
+                             crc16_usb, crc32_ref)
 
 
 # ---------------------------------------------------------------- CRC block
+_REFLECTED = {0xEDB88320: (32, 0x04C11DB7), 0xA001: (16, 0x8005), 0x8C: (8, 0x31)}   # reflected poly -> (width, normal poly)
+
+
 async def load_table(c, poly):
-    for i, v in enumerate(make_table16(poly)):
-        await c.write(0x100 + i, v)
+    """configure the general CRC engine as a reflected CRC of the given (reflected) polynomial"""
+    w, p = _REFLECTED[poly]
+    await crc_configure(c, w, p, refin=True, refout=True)
 
 
 async def hw_crc(c, data, seed):
     await c.write(0x0D0, seed)
     for b in data:
         await c.write(0x0D1, b)
+    while (await c.read(0x0D2)) & 1:
+        pass
     return await c.read(0x0D0)
 
 

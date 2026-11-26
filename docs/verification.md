@@ -59,6 +59,15 @@ was re-verified with 1,000+ random programs, 27/27 mutants and the gate-level ru
 * Programs on the wide lane: SPI dual/quad, I2S TX/RX, I2C target (write role, read role), all verified against
   independent models (`test_wide`).
 
+## Generalisation pass
+CRC engine: 15 catalogue algorithms + 150 random configurations vs a bit-serial reference. Event detectors and the
+line receiver are configured only through generic parameters; wide lane 32/32 and line receiver 15/15 mutants killed.
+
+## Hold-out validation (protocol-agnostic check)
+Six protocols not considered during design (docs/holdout.md) pass with independent device-limit models; the one that
+failed (autobaud) led to a generic timer-capture step in the wide lane (29/29 mutants killed, directed test for timer
+saturation and capture).
+
 ## Area (generic Yosys + IHP sg13g2 mapping, no P&R)
 
 Without SERV: 13,729 cells / 0.264 mm2. (Later: after the wide lane and line receiver the total is 37,669 cells / 0.683 mm2 =

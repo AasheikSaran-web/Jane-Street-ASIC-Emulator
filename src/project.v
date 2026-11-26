@@ -12,7 +12,7 @@
 //   0x0C0 PINMAP0 (phys 0..7, 4 bits each)  0x0C1 PINMAP1 (phys 8..13)
 //   0x0C2 ID (read only)  0x0C3 scratch  0x0C4 SERV run  0x0C5/0x0C6 wide-lane pad map
 //   0x0C8-0x0CF mailbox   0x200-0x27F wide lane X
-//   0x0D0-0x0D2 CRC block, 0x100-0x10F CRC table, 0x300-0x304 line receiver
+//   0x0D0-0x0D4 CRC engine, 0x300-0x305 line receiver
 `default_nettype none
 
 module tt_um_protoemu (  // module
@@ -184,7 +184,7 @@ module tt_um_protoemu (  // module
 
   // -------------------------------------------------------------------- CRC
   wire [31:0] crc_rdata;  // readback
-  crc_lut u_crc (.clk(clk), .rst_n(rst_n), .we(bus_we), .addr(bus_addr),  // instance
+  crc_engine u_crc (.clk(clk), .rst_n(rst_n), .we(bus_we), .addr(bus_addr),  // instance
                  .wdata(bus_wdata), .rdata(crc_rdata));
 
   // ------------------------------------------------------------ wide lane

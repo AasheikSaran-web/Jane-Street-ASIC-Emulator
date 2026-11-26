@@ -11,7 +11,7 @@
 //   [7:4]   PIN_OE    1=drive, 0=release (Z); OUT=1,OE=0 means KEEP
 //   [8]     SHIFT_EN  TX: shift out onto the data pin at step start
 //   [10]    SAMPLE_EN RX: shift in the sample pin at step end (both set =
-//                     full duplex, e.g. SPI)
+//                     full duplex)
 //   [9]     SHIFT_DIR 0=LSB first, 1=MSB first
 //   [11]    HOLD_LOAD hold the step IMM lane-ticks (else 1 clock)
 //   [12]    ITER_LOAD iter <= IMM[3:0] (also clears parity)
@@ -28,8 +28,8 @@
 //
 // COND: 0 never, 1 always, 2 iter!=0, 3 iter==0, 4-7 pin[n] high,
 //       8-11 pin[n] low, 12 TX FIFO not empty, 13 sample-pin readback !=
-//       last driven data bit (arbitration/contention/bit error; for I2C the
-//       sample pin is the data pin, for CAN it is the separate RX pin), 14 parity==1,
+//       last driven data bit (contention check; the sample pin may be the data
+//       pin itself or a separate input pin), 14 parity==1,
 //       15 HALT.
 `default_nettype none
 
@@ -199,7 +199,7 @@ module lane (  // module
 
   // KEEP: a pin written OUT=1,OE=0 (a meaningless "released but high"
   // state) keeps its previous level/enable instead.  This lets a step that
-  // does not shift (e.g. an I2C SCL step) leave the data pin as it is.
+  // does not shift (e.g. a step that only changes another pin) leave the data pin as it is.
   wire [3:0] keep = ew[3:0] & ~ew[7:4];  // keep
   reg [3:0] o_n, oe_n;  // next
   always @* begin  // combinational

@@ -83,9 +83,9 @@ def i2s_rx(half):
 
 
 def _i2c_front(addr7):
-    return f""".cfg tick_div=1 data_base=0 sample_base=0 od_data=1 const={addr7 << 1}
-idle:  p0=Z cond=nev_start goto=idle
-addr:  ldc iload=7 evclr=start+stop
+    return f""".cfg tick_div=1 data_base=0 sample_base=0 od_data=1 const={addr7 << 1} ev0_pin=0 ev0_edge=fall ev0_qual=1 ev0_qpin=1 ev0_qlevel=1 ev1_pin=0 ev1_edge=rise ev1_qual=1 ev1_qpin=1 ev1_qlevel=1
+idle:  p0=Z cond=nev0 goto=idle
+addr:  ldc iload=7 evclr=ev0+ev1
 aw0:   cond=hi1 goto=aw0
 aw1:   cond=lo1 goto=aw1
 acmp:  shift msb cond=mismatch goto=nomatch
@@ -96,8 +96,8 @@ rw1:   cond=lo1 goto=rw1
 
 
 _I2C_NOMATCH = """nomatch: p0=Z
-nm1:   cond=ev_start goto=addr
-nm2:   cond=ev_stop goto=idle
+nm1:   cond=ev0 goto=addr
+nm2:   cond=ev1 goto=idle
 nm3:   cond=always goto=nm1
 """
 
@@ -111,13 +111,13 @@ rw2:   cond=hi1 goto=rw2
 ack1:  p0=L
 ack2:  p0=K cond=lo1 goto=ack2
 ack3:  p0=K cond=hi1 goto=ack3
-rel:   p0=Z iload=8 evclr=start+stop
+rel:   p0=Z iload=8 evclr=ev0+ev1
 b1:    cond=lo1 goto=b1
 bs:    sample msb idec
 bw:    cond=lo1 goto=chk
-bw2:   cond=ev_stop goto=idle
+bw2:   cond=ev1 goto=idle
 bw3:   cond=always goto=bw
-chk:   cond=ev_start goto=addr
+chk:   cond=ev0 goto=addr
 chk2:  cond=iter_nz goto=b1
 bend:  push cond=always goto=ack1
 """ + _I2C_NOMATCH
@@ -132,7 +132,7 @@ rw2:   cond=hi1 goto=rw2
 ack1:  p0=L
 ack2:  p0=K cond=lo1 goto=ack2
 ack3:  p0=K cond=hi1 goto=ack3
-rel:   p0=Z pop iload=8 evclr=start+stop
+rel:   p0=Z pop iload=8 evclr=ev0+ev1
 bd:    p0=H shift msb
 bh:    p0=K cond=lo1 goto=bh
 bw:    p0=K cond=hi1 goto=bw
@@ -142,7 +142,7 @@ ma1:   cond=lo1 goto=ma1
 ma2:   cond=hi0 goto=done
 ma3:   cond=hi1 goto=ma3
 ma4:   cond=always goto=rel
-done:  cond=ev_start goto=addr
-dn2:   cond=ev_stop goto=idle
+done:  cond=ev0 goto=addr
+dn2:   cond=ev1 goto=idle
 dn3:   cond=always goto=done
 """ + _I2C_NOMATCH

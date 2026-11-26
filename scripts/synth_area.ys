@@ -1,6 +1,6 @@
 # Technology-mapped area estimate on IHP sg13g2 std cells (no P&R!).
 # usage: yosys -s scripts/synth_area.ys   (needs /tmp/ihp/stdcell_typ.lib or set LIB)
-read_verilog -sv src/lane.v src/host_if.v src/crc_lut.v src/linerx.v src/lanex.v src/serv_aligner.v src/serv_alu.v src/serv_bufreg.v src/serv_bufreg2.v src/serv_compdec.v src/serv_csr.v src/serv_ctrl.v src/serv_decode.v src/serv_immdec.v src/serv_mem_if.v src/serv_rf_if.v src/serv_rf_ram.v src/serv_rf_ram_if.v src/serv_rf_top.v src/serv_state.v src/serv_top.v src/serv_rom.v src/serv_host.v src/project.v
+read_verilog -sv src/lane.v src/host_if.v src/crc_engine.v src/linerx.v src/lanex.v src/serv_aligner.v src/serv_alu.v src/serv_bufreg.v src/serv_bufreg2.v src/serv_compdec.v src/serv_csr.v src/serv_ctrl.v src/serv_decode.v src/serv_immdec.v src/serv_mem_if.v src/serv_rf_if.v src/serv_rf_ram.v src/serv_rf_ram_if.v src/serv_rf_top.v src/serv_state.v src/serv_top.v src/serv_rom.v src/serv_host.v src/project.v
 synth -top tt_um_protoemu -flatten
 dfflibmap -liberty /tmp/ihp/stdcell_typ.lib
 abc -liberty /tmp/ihp/stdcell_typ.lib

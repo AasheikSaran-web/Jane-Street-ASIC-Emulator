@@ -12,7 +12,7 @@ F_TXSRC, F_PUSH, F_WIDTH, F_EVCLR = (40, 2), (42, 1), (43, 2), (45, 2)
 
 C_NEVER, C_ALWAYS, C_ITER_NZ, C_ITER_Z = 0, 1, 2, 3
 C_HI0, C_LO0 = 4, 12
-C_TXF_NE, C_MISMATCH, C_EV_START, C_EV_STOP, C_NEV_START, C_NEV_STOP, C_HALT = 20, 21, 22, 23, 24, 25, 31
+C_TXF_NE, C_MISMATCH, C_EV0, C_EV1, C_NEV0, C_NEV1, C_HALT = 20, 21, 22, 23, 24, 25, 31
 TX_NONE, TX_POP, TX_CONST, TX_ONES = 0, 1, 2, 3
 
 
@@ -42,8 +42,10 @@ class LaneXModel:
         self.last_bit = 0
         self.pout = self.poe = 0
         self.pin_m = self.pin_s = self.pin_sp = 0xFF
-        self.fl_start = self.fl_stop = 0
+        self.fl_ev0 = self.fl_ev1 = 0
+        self.ev0cfg = self.ev1cfg = 0
         self.tx_underrun = self.rx_overrun = self.tx_overflow = 0
+        self.tmr = self.cap = 0
         self.txf, self.rxf = [], []
 
     def status(self):
@@ -52,7 +54,7 @@ class LaneXModel:
         s |= (len(self.rxf) == FIFO_DEPTH) << 4 | (len(self.rxf) == 0) << 5
         s |= self.tx_underrun << 6 | self.rx_overrun << 7 | self.tx_overflow << 8
         s |= len(self.txf) << 9 | len(self.rxf) << 12 | self.pc << 16
-        s |= self.fl_start << 21 | self.fl_stop << 22
+        s |= self.fl_ev0 << 21 | self.fl_ev1 << 22
         return s
 
     def read(self, addr):
@@ -64,7 +66,8 @@ class LaneXModel:
         if sel == 0:
             return {0: self.status(), 1: self.tick_div, 2: self.pincfg,
                     3: self.idle_oe << 8 | self.idle_out,
-                    4: self.rxf[0] if self.rxf else 0, 5: self.konst}.get(a5, 0)
+                    4: self.rxf[0] if self.rxf else 0, 5: self.konst,
+                    6: self.cap, 7: self.tmr, 8: self.ev0cfg, 9: self.ev1cfg}.get(a5, 0)
         return 0
 
     def clock(self, we=0, re=0, addr=0, wdata=0, pin_in_raw=0):
@@ -104,14 +107,14 @@ class LaneXModel:
             ct = int(len(self.txf) != 0)
         elif x_cond == C_MISMATCH:
             ct = int(((ps >> sample_base) & 1) != self.last_bit)
-        elif x_cond == C_EV_START:
-            ct = self.fl_start
-        elif x_cond == C_EV_STOP:
-            ct = self.fl_stop
-        elif x_cond == C_NEV_START:
-            ct = 1 - self.fl_start
-        elif x_cond == C_NEV_STOP:
-            ct = 1 - self.fl_stop
+        elif x_cond == C_EV0:
+            ct = self.fl_ev0
+        elif x_cond == C_EV1:
+            ct = self.fl_ev1
+        elif x_cond == C_NEV0:
+            ct = 1 - self.fl_ev0
+        elif x_cond == C_NEV1:
+            ct = 1 - self.fl_ev1
         else:
             ct = 0
         halt_now = step_end and x_cond == C_HALT
@@ -120,8 +123,8 @@ class LaneXModel:
         enter = start_now or (step_end and not halt_now and not c_abort)
         enter_pc = 0 if start_now else nxt_pc
         ew = self.mhi[enter_pc] << 32 | self.mlo[enter_pc]
-        take_start = step_end and x_cond == C_EV_START and self.fl_start
-        take_stop = step_end and x_cond == C_EV_STOP and self.fl_stop
+        take_ev0 = step_end and x_cond == C_EV0 and self.fl_ev0
+        take_ev1 = step_end and x_cond == C_EV1 and self.fl_ev1
 
         # exit
         gs = 0
@@ -178,12 +181,22 @@ class LaneXModel:
 
         # ----------------- next state
         n = dict(pin_m=pin_in_raw, pin_s=self.pin_m, pin_sp=self.pin_s)
-        c_st = take_start or (enter and fld(ew, (45, 1)))
-        c_sp = take_stop or (enter and fld(ew, (46, 1)))
-        set_st = (self.pin_sp & 1) and not (ps & 1) and ((ps >> 1) & 1)
-        set_sp = not (self.pin_sp & 1) and (ps & 1) and ((ps >> 1) & 1)
-        n["fl_start"] = int((self.fl_start and not c_st) or set_st)
-        n["fl_stop"] = int((self.fl_stop and not c_sp) or set_sp)
+        cap_ev = enter and fld(ew, (47, 1))
+        n["tmr"] = 0 if cap_ev else min(self.tmr + 1, 0xFFFF)
+        n["cap"] = self.tmr if cap_ev else self.cap
+        c_st = take_ev0 or (enter and fld(ew, (45, 1)))
+        c_sp = take_ev1 or (enter and fld(ew, (46, 1)))
+
+        def detect(cfg):
+            pa, et = cfg & 7, (cfg >> 3) & 3
+            a, p = (ps >> pa) & 1, (self.pin_sp >> pa) & 1
+            e = {0: 0, 1: int(not p and a), 2: int(p and not a), 3: p ^ a}[et]
+            q = (not (cfg >> 5) & 1) or (((ps >> ((cfg >> 6) & 7)) & 1) == ((cfg >> 9) & 1))
+            return int(bool(e and q))
+        n["fl_ev0"] = int((self.fl_ev0 and not c_st) or detect(self.ev0cfg))
+        n["fl_ev1"] = int((self.fl_ev1 and not c_sp) or detect(self.ev1cfg))
+        n["ev0cfg"] = wdata & 0x3FF if (we and is_csr and a5 == 8) else self.ev0cfg
+        n["ev1cfg"] = wdata & 0x3FF if (we and is_csr and a5 == 9) else self.ev1cfg
         n["tick_div"] = wdata & 0xFFFF if w_div else self.tick_div
         n["pincfg"] = wdata & 0xFFFF if w_cfg else self.pincfg
         n["idle_out"], n["idle_oe"] = (wdata & M8, (wdata >> 8) & M8) if w_idle else (self.idle_out, self.idle_oe)

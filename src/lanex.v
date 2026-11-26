@@ -2,18 +2,19 @@
 // Wide horizontal-microcode lane ("lane X"): superset features of lane.v for
 // protocols that need more pins / more steps / multi-bit transfers.
 //   * 8 pins, 32 steps x 48-bit words, 5-bit loop counter
-//   * multi-pin shifter: WIDTH 1/2/4 bits per step (SPI dual/quad, parallel)
+//   * multi-pin shifter: WIDTH 1/2/4 bits per step (parallel buses)
 //   * TX source: FIFO pop, CONST register (address compare), or all-ones
-//   * hardware event flags: START / STOP (SDA=pin0 edge while SCL=pin1 high)
+//   * two programmable edge detectors (sticky flags): pin, edge type, optional level qualifier on a 2nd pin
 // Exact semantics: docs/lanex_spec.md, executable model tools/lanex_model.py.
 //
+// [47] CAPTURE: cap <= timer, timer restarts (CSR 6 = cap, CSR 7 = live timer).
 // Word: [7:0] PIN_OUT [15:8] PIN_OE (OUT=1,OE=0 = KEEP) [16] SHIFT_EN [17] DIR
 //   [18] SAMPLE_EN [19] HOLD_LOAD [20] ITER_LOAD [21] ITER_DEC [26:22] COND
 //   [31:27] ADDR [39:32] IMM [41:40] TXSRC(0 none,1 pop,2 const,3 ones)
-//   [42] RX_PUSH [44:43] WIDTH(0:1 1:2 2:4) [46:45] EVCLR (b0 start, b1 stop)
+//   [42] RX_PUSH [44:43] WIDTH(0:1 1:2 2:4) [46:45] EVCLR (b0 ev0, b1 ev1)
 // COND: 0 never 1 always 2 iter!=0 3 iter==0 4-11 pin n high 12-19 pin n low
-//   20 txf!=0 21 mismatch 22 ev_start(take+clear) 23 ev_stop(take+clear)
-//   24 !ev_start 25 !ev_stop 31 HALT (others: never)
+//   20 txf!=0 21 mismatch 22 ev0(take+clear) 23 ev1(take+clear)
+//   24 !ev0 25 !ev1 31 HALT (others: never)
 `default_nettype none
 
 module lanex (  // module
@@ -44,7 +45,9 @@ module lanex (  // module
   reg        last_bit;  // compare
   reg [7:0]  pout, poe;  // output
   reg [7:0]  pin_m, pin_s, pin_sp;  // sync
-  reg        fl_start, fl_stop;  // event
+  reg        fl_ev0, fl_ev1;  // event
+  reg [9:0]  ev0cfg, ev1cfg;  // detector config: [2:0] pin [4:3] edge(1 rise 2 fall 3 any) [5] qualify [8:6] qual pin [9] qual level
+  reg [15:0] tmr, cap;      // timer
   reg        tx_underrun, rx_overrun, tx_overflow;  // flag
 
   reg [7:0]  txf [0:3];  // fifo
@@ -91,8 +94,8 @@ module lanex (  // module
     status_w[11:9]  = txc;
     status_w[14:12] = rxc;
     status_w[20:16] = pc;
-    status_w[21]    = fl_start;
-    status_w[22]    = fl_stop;
+    status_w[21]    = fl_ev0;
+    status_w[22]    = fl_ev1;
   end
 
   always @* begin  // combinational
@@ -106,6 +109,10 @@ module lanex (  // module
       5'd3: rdata = {16'b0, idle_oe, idle_out};
       5'd4: rdata = (rxc != 0) ? {24'b0, rxf[rxr]} : 32'b0;
       5'd5: rdata = {24'b0, konst};
+      5'd6: rdata = {16'b0, cap};  // captured
+      5'd7: rdata = {16'b0, tmr};  // live
+      5'd8: rdata = {22'b0, ev0cfg};
+      5'd9: rdata = {22'b0, ev1cfg};
       default: rdata = 32'b0;  // fallback
     endcase
   end
@@ -132,10 +139,10 @@ module lanex (  // module
     else if (x_cond >= 5'd12 && x_cond <= 5'd19) cond_true = ~pin_s[x_cond - 5'd12];
     else if (x_cond == 5'd20)                    cond_true = (txc != 3'd0);
     else if (x_cond == 5'd21)                    cond_true = (pin_s[sample_base] != last_bit);
-    else if (x_cond == 5'd22)                    cond_true = fl_start;
-    else if (x_cond == 5'd23)                    cond_true = fl_stop;
-    else if (x_cond == 5'd24)                    cond_true = ~fl_start;
-    else if (x_cond == 5'd25)                    cond_true = ~fl_stop;
+    else if (x_cond == 5'd22)                    cond_true = fl_ev0;
+    else if (x_cond == 5'd23)                    cond_true = fl_ev1;
+    else if (x_cond == 5'd24)                    cond_true = ~fl_ev0;
+    else if (x_cond == 5'd25)                    cond_true = ~fl_ev1;
   end
 
   wire halt_now = step_end & (x_cond == 5'd31);  // halt
@@ -145,8 +152,18 @@ module lanex (  // module
   wire [4:0] enter_pc = start_now ? 5'd0 : nxt_pc;  // target
   wire [47:0] ew = {mhi[enter_pc], mlo[enter_pc]};  // entry
 
-  wire take_start = step_end & (x_cond == 5'd22) & fl_start;  // take
-  wire take_stop  = step_end & (x_cond == 5'd23) & fl_stop;  // take
+  wire take_ev0 = step_end & (x_cond == 5'd22) & fl_ev0;  // take
+  wire take_ev1 = step_end & (x_cond == 5'd23) & fl_ev1;  // take
+
+  // programmable edge detectors
+  wire a0 = pin_s[ev0cfg[2:0]], p0 = pin_sp[ev0cfg[2:0]];
+  wire a1 = pin_s[ev1cfg[2:0]], p1 = pin_sp[ev1cfg[2:0]];
+  wire e0 = (ev0cfg[4:3] == 2'd1) ? (~p0 & a0) : (ev0cfg[4:3] == 2'd2) ? (p0 & ~a0) : (ev0cfg[4:3] == 2'd3) ? (p0 ^ a0) : 1'b0;
+  wire e1 = (ev1cfg[4:3] == 2'd1) ? (~p1 & a1) : (ev1cfg[4:3] == 2'd2) ? (p1 & ~a1) : (ev1cfg[4:3] == 2'd3) ? (p1 ^ a1) : 1'b0;
+  wire q0 = ~ev0cfg[5] | (pin_s[ev0cfg[8:6]] == ev0cfg[9]);
+  wire q1 = ~ev1cfg[5] | (pin_s[ev1cfg[8:6]] == ev1cfg[9]);
+  wire set_ev0 = e0 & q0;  // set
+  wire set_ev1 = e1 & q1;  // set
 
   // ----------------------------------------------------------- exit actions
   reg [3:0] gs;  // sample
@@ -237,25 +254,31 @@ module lanex (  // module
       tick_cnt <= 16'd0; hold_cnt <= 8'd0; iter <= 5'd0;  // timer
       tx_sh <= 8'd0; rx_sh <= 8'd0; last_bit <= 1'b0;  // transmit
       pout <= 8'd0; poe <= 8'd0; pin_m <= 8'hFF; pin_s <= 8'hFF; pin_sp <= 8'hFF;  // output
-      fl_start <= 1'b0; fl_stop <= 1'b0;  // event
+      fl_ev0 <= 1'b0; fl_ev1 <= 1'b0; ev0cfg <= 10'd0; ev1cfg <= 10'd0;  // event
+      tmr <= 16'd0; cap <= 16'd0;  // timer
       tx_underrun <= 1'b0; rx_overrun <= 1'b0; tx_overflow <= 1'b0;  // flag
       txw <= 0; txr <= 0; rxw <= 0; rxr <= 0; txc <= 0; rxc <= 0;  // pointer
     end else begin
       pin_m <= pin_in_raw; pin_s <= pin_m; pin_sp <= pin_s;  // sync
+      // CAPTURE (word bit 47): latch the timer and restart it; otherwise it counts clocks (saturating)
+      tmr <= (enter & ew[47]) ? 16'd0 : ((tmr == 16'hFFFF) ? tmr : tmr + 16'd1);  // timer
+      if (enter & ew[47]) cap <= tmr;  // capture
 
       // event flags: clear (entry EVCLR or taken cond) then set (set wins)
       begin : evblk
         reg c_st, c_sp;
-        c_st = take_start | (enter & ew[45]);
-        c_sp = take_stop  | (enter & ew[46]);
-        fl_start <= (fl_start & ~c_st) | (pin_sp[0] & ~pin_s[0] & pin_s[1]);  // event
-        fl_stop  <= (fl_stop  & ~c_sp) | (~pin_sp[0] & pin_s[0] & pin_s[1]);  // event
+        c_st = take_ev0 | (enter & ew[45]);
+        c_sp = take_ev1 | (enter & ew[46]);
+        fl_ev0 <= (fl_ev0 & ~c_st) | set_ev0;  // event
+        fl_ev1 <= (fl_ev1 & ~c_sp) | set_ev1;  // event
       end
 
       if (w_div)   tick_div <= wdata[15:0];
       if (w_cfg)   pincfg   <= wdata[15:0];
       if (w_idle)  begin idle_out <= wdata[7:0]; idle_oe <= wdata[15:8]; end
-      if (w_const) konst <= wdata[7:0];
+      if (w_const) konst <= wdata[7:0];  // constant
+      if (we & is_csr & (addr[4:0] == 5'd8)) ev0cfg <= wdata[9:0];  // detector
+      if (we & is_csr & (addr[4:0] == 5'd9)) ev1cfg <= wdata[9:0];  // detector
       if (we & is_lo) mlo[addr[4:0]] <= wdata;
       if (we & is_hi) mhi[addr[4:0]] <= wdata[15:0];
 

@@ -1,22 +1,24 @@
-# Line receiver (`src/linerx.v`) - hardware clock recovery
+# Line receiver (`src/linerx.v`) - programmable clock recovery and symbol decode
 
-Jane Street's FAQ: for USB and Ethernet "the more of the protocol work (line coding,
-CRC, clock recovery) your chip does itself, the better". This block does the
-receive-side clock recovery and line decoding in hardware.
+Nothing in this block is specific to a protocol. It provides two generic services: **clock recovery** (a phase
+counter re-synchronised on every input edge, so a sender whose clock differs is tracked across a whole frame) and
+**symbol decoding** driven by a small configuration. Bits are assembled LSB first into a byte FIFO.
 
-* **Clock recovery:** a phase counter that is **re-synchronised on every line
-  edge** (a digital PLL). Between edges it free-runs at the nominal period, so a
-  sender with a clock error is tracked across the whole packet and long runs
-  without edges (USB: up to 6 equal bits) cause only bounded drift.
-* **Mode 1, USB low-speed** (inputs D+ and D-, any two pads): NRZI decode (no
-  transition = 1) at 1 bit per `period` clocks (40 at 60 MHz); starts on the first
-  J->K transition; EOP (SE0) ends the packet. Bit stuffing is left to software.
-* **Mode 2, 10BASE-T Manchester** (one pad): `period` = clocks per half bit (3 at
-  10 Mb/s); the counter spans a whole bit cell and snaps to the nearest half-bit
-  boundary at each edge; a coding violation (idle) ends the frame.
-* Bytes are assembled LSB first into an 8-deep FIFO; BITCOUNT gives the exact number
-  of data bits (the last byte is right-aligned if partial). Overrun is flagged.
-* Registers at 0x300: CTRL/STATUS, CFG (mode, period), PADSEL, FIFO, BITCOUNT.
+| Parameter | Options |
+|---|---|
+| CODE | 0 level (bit = pin A at the sample point), 1 transition (bit = symbol unchanged), 2 two-phase (interval = two halves, bit = low then high) |
+| INVERT | flips every decoded bit |
+| TWO_PIN | symbol = {A,B}, else symbol = {A} |
+| START | frame begins when the symbol *becomes* `startsym` (the previous symbol was different) |
+| END | 0 none (host stops it), 1 symbol == `endsym` at a sample point, 2 two-phase coding violation |
+| PERIOD | clocks per symbol interval (per half-interval for two-phase) |
+| PADSEL | any two of the 14 pads |
 
-Measured (docs/verification.md): USB RX tolerates sender clock error beyond +-6%
-(spec +-1.5%); 10BASE-T RX tolerates +-2% (spec +-0.01%).
+Status: active, end flag, FIFO flags/count (8 deep), overrun, and an exact data-bit counter; a partial last byte is
+right-aligned. Registers at 0x300 (see the header comment in the RTL).
+
+A protocol is a *setting*, not a mode. Examples already exercised: a two-pin transition code with an end symbol and a
+40-clock interval (low-speed USB), a one-pin two-phase code ending on a coding violation with a 3-clock half-interval
+(10BASE-T), and codings used by neither: inverted two-phase, NRZI with the opposite transition sense, plain NRZ, and a
+two-pin code in which only pin B ever changes - all recovered with a sender clock off by +-3%
+(`test/sys/test_linerx.py`). Measured tolerance of the clock recovery: beyond +-6% for a 40-clock interval.

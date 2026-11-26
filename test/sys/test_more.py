@@ -7,7 +7,7 @@ import cocotb
 import programs as P
 from chiplib import *
 from protocol_models import (JtagTap, OneWireSlave, SpiMasterModel, SpiSlave, UartMonitor,
-                             crc8_maxim, make_table16, uart_levels)
+                             crc8_maxim, uart_levels)
 from test_uart import run_rx
 
 
@@ -247,11 +247,12 @@ async def onewire_master_reset_presence_read_rom_crc8(dut):
         got += [await c.pop(0) for _ in range(status_rxcount(st))]
     assert got == dev.rom, f"ROM read {got} != {dev.rom}"
     # CRC-8 over all 8 bytes must be 0: computed by the CHIP's CRC engine (poly 0x8C)
-    for i, v in enumerate(make_table16(0x8C)):
-        await c.write(0x100 + i, v)
+    await crc_configure(c, 8, 0x31, refin=True, refout=True)      # CRC-8/MAXIM
     await c.write(0x0D0, 0)
     for b in got:
         await c.write(0x0D1, b)
+    while (await c.read(0x0D2)) & 1:
+        pass
     assert (await c.read(0x0D0)) & 0xFF == 0, "HW CRC-8 residue of the ROM id must be 0"
     assert crc8_maxim(got[:7]) == got[7]
     dut._log.info(f"1-Wire: reset/presence, WRITE 0x33, READ 64-bit ROM {bytes(got).hex()} - CRC-8 verified by the chip's own CRC unit")

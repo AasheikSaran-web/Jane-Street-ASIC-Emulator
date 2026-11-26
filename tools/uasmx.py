@@ -2,10 +2,10 @@
 """uasmx - assembler for the WIDE lane (lanex): 8 pins, 32 steps, 48-bit words.
 
     .cfg tick_div=1 data_base=2 sample_base=2 od_data=0 idle_out=0x01 idle_oe=0xFF const=0xA0
-    label: p0=H p1=Z .. p7=K shift msb sample w2|w4 hold=N iload=N idec
-           pop|ldc|ones push evclr=start+stop cond=NAME goto=label
-cond: never always iter_nz iter_z hi0..hi7 lo0..lo7 txf_ne mismatch ev_start
-      ev_stop nev_start nev_stop halt          (see docs/lanex_spec.md)
+    label: p0=H p1=Z .. p7=K shift msb sample w2|w4 hold=N iload=N idec cap
+           pop|ldc|ones push evclr=ev0+ev1 cond=NAME goto=label
+cond: never always iter_nz iter_z hi0..hi7 lo0..lo7 txf_ne mismatch ev0 ev1 nev0 nev1
+      halt   (ev0/ev1 = programmable edge-detector flags, configured with .cfg evN_*)          (see docs/lanex_spec.md)
 """
 import re
 import sys
@@ -14,7 +14,7 @@ sys.path.insert(0, __file__.rsplit("/", 1)[0])
 import lanex_model as M  # noqa: E402
 
 COND = {"never": 0, "always": 1, "iter_nz": 2, "iter_z": 3, "txf_ne": 20, "mismatch": 21,
-        "ev_start": 22, "ev_stop": 23, "nev_start": 24, "nev_stop": 25, "halt": 31}
+        "ev0": 22, "ev1": 23, "nev0": 24, "nev1": 25, "halt": 31}
 for i in range(8):
     COND[f"hi{i}"] = 4 + i
     COND[f"lo{i}"] = 12 + i
@@ -35,7 +35,14 @@ class Program:
         c = self.cfg
         pincfg = c.get("data_base", 0) | c.get("sample_base", 0) << 3 | c.get("od_data", 0) << 6
         return [(1, c.get("tick_div", 1)), (2, pincfg),
-                (3, c.get("idle_out", 0) | c.get("idle_oe", 0) << 8), (5, c.get("const", 0))]
+                (3, c.get("idle_out", 0) | c.get("idle_oe", 0) << 8), (5, c.get("const", 0)),
+                (8, self._ev(0)), (9, self._ev(1))]
+
+    def _ev(self, n):
+        c = self.cfg
+        k = f"ev{n}_"
+        return (c.get(k + "pin", 0) | c.get(k + "edge", 0) << 3 | c.get(k + "qual", 0) << 5 |
+                c.get(k + "qpin", 0) << 6 | c.get(k + "qlevel", 0) << 9)
 
 
 def assemble(text):
@@ -47,7 +54,7 @@ def assemble(text):
         if line.startswith(".cfg"):
             for kv in line.split()[1:]:
                 k, v = kv.split("=")
-                cfg[k] = int(v, 0)
+                cfg[k] = {"rise": 1, "fall": 2, "any": 3}.get(v) or int(v, 0)
             continue
         m = re.match(r"^([A-Za-z_]\w*):\s*(.*)$", line)
         if m:
@@ -83,6 +90,7 @@ def assemble(text):
                     if has_hold and imm != n: raise AsmError("hold and iload share IMM")
                     imm, has_iload = n, True
                 elif key == "idec": w |= 1 << 21
+                elif key == "cap": w |= 1 << 47
                 elif key == "w2": w |= 1 << 43
                 elif key == "w4": w |= 2 << 43
                 elif key == "pop": w |= 1 << 40
@@ -91,7 +99,7 @@ def assemble(text):
                 elif key == "push": w |= 1 << 42
                 elif key == "evclr":
                     for part in val.split("+"):
-                        w |= {"start": 1, "stop": 2}[part] << 45
+                        w |= {"ev0": 1, "ev1": 2}[part] << 45
                 elif key == "cond": w |= COND[val] << 22
                 elif key == "goto": pass
                 else: raise AsmError(f"unknown token {tok}")

@@ -1123,3 +1123,11 @@ Requested: I2C target, SPI dual/quad, I2S, USB RX, Ethernet RX. These need hardw
 independent-model tests at RTL and gate level; both blocks are mutation-tested. Cost: chip area rose from 0.497 to
 0.683 mm2 (68% of 8x4 before P&R, 37.7K cells). Levers if P&R fails: drop one 4-pin lane (-66K um2), trim SERV RAM
 (128 B -> 64 B), drop table readback on the wide lane (-~20K um2), reduce its table to 24 steps.
+
+### 9.3 Generalisation pass (2026-11-26): primitives, not protocol modes
+Feedback: do not inject one protocol into the architecture; take what a protocol teaches and add a *generic* primitive.
+Done: general CRC engine (replaces the fixed reflected table), two programmable edge detectors (replace START/STOP flags),
+parameterised line receiver (replaces the USB/Manchester modes), generic timer-capture step (from the autobaud probe),
+and a hold-out protocol set (docs/holdout.md). All RTL comments now describe functions, not protocols. Mutation:
+wide lane 32/32, line receiver 15/15. Jane Street's page (re-read): flexibility is the main criterion, and "the more
+line coding, CRC and clock recovery the chip does itself, the better" - satisfied by making those functions programmable.

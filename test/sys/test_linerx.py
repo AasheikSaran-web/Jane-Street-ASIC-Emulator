@@ -10,6 +10,22 @@ from chiplib import *
 from protocol_models import crc16_usb
 
 LRX = 0x300
+
+
+def cfg(code, period, invert=0, two_pin=0, end=0):
+    return code | invert << 2 | two_pin << 3 | end << 4 | period << 8
+
+
+async def setup_usb_like(c):
+    await c.write(LRX + 1, cfg(1, 40, 0, 1, 1))              # transition code, 2 pins, end on a symbol
+    await c.write(LRX + 5, 0b10 | (0b00 << 2))                # start symbol A=1,B=0 ; end symbol A=0,B=0
+    await c.write(LRX + 2, 0 | (1 << 4))
+
+
+async def setup_two_phase(c, period=3, invert=0):
+    await c.write(LRX + 1, cfg(2, period, invert, 0, 2))     # two-phase code, 1 pin, end on violation
+    await c.write(LRX + 5, 0b00)                              # start when A becomes 0
+    await c.write(LRX + 2, 0)
 J, K, SE0 = (0, 1), (1, 0), (0, 0)
 
 
@@ -88,8 +104,7 @@ async def usb_low_speed_rx_with_clock_recovery(dut):
     c = Chip(dut)
     await c.start()
     rng = random.Random(101)
-    await c.write(LRX + 1, 1 | (40 << 8))                    # mode 1 (USB), 40 clocks per bit
-    await c.write(LRX + 2, 0 | (1 << 4))                     # A = pad0 (D+), B = pad1 (D-)
+    await setup_usb_like(c)
     pkts = []
     # token + handshake + data packets (with long J/K runs and stuffing)
     for pid4, a, e in [(0xD, 0x15, 0xA), (0x9, 0x7F, 0x0)]:
@@ -139,8 +154,7 @@ async def usb_low_speed_rx_with_clock_recovery(dut):
 async def usb_rx_tolerance_limit(dut):
     c = Chip(dut)
     await c.start()
-    await c.write(LRX + 1, 1 | (40 << 8))
-    await c.write(LRX + 2, 0 | (1 << 4))
+    await setup_usb_like(c)
     raw = PR.bits_lsb([0x80, PR.usb_pid_byte(0x3)] + [0xFF] * 8 + [0xAB, 0xCD])
     syms, nst = usb_symbols(raw)
     ok = {}
@@ -162,8 +176,7 @@ async def ethernet_10baset_rx_with_clock_recovery(dut):
     c = Chip(dut)
     await c.start()
     rng = random.Random(111)
-    await c.write(LRX + 1, 2 | (3 << 8))                     # Manchester, 3 clocks per half bit (10 Mb/s)
-    await c.write(LRX + 2, 0)                                # A = pad0
+    await setup_two_phase(c)
     res = []
     for err in (0.0, 0.02, -0.02, 0.0005):
         dst, src = [0x02, 1, 2, 3, 4, 5], [0x02, 9, 8, 7, 6, 5]
@@ -186,8 +199,7 @@ async def ethernet_10baset_rx_with_clock_recovery(dut):
 async def usb_rx_fifo_overrun_and_stale_k(dut):
     c = Chip(dut)
     await c.start()
-    await c.write(LRX + 1, 1 | (40 << 8))
-    await c.write(LRX + 2, 0 | (1 << 4))
+    await setup_usb_like(c)
     # 1) a packet longer than the 8-byte FIFO while the host does NOT drain: overrun flagged, first 8 bytes kept
     payload = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA]
     crc = crc16_usb(payload)
@@ -223,3 +235,123 @@ async def usb_rx_fifo_overrun_and_stale_k(dut):
     data, _ = usb_destuff_bytes(got, nbits)
     assert data == [0x80, 0xD2] and nbits == nst2, f"stale K confused the receiver: {data} bits={nbits}"
     dut._log.info("USB RX: FIFO overrun flagged (8 bytes kept) and a stale K line is ignored until a real J->K start")
+
+
+async def capture_n(c, drive, nbits, limit=4000):
+    """end mode 0 (no end symbol): play the stream, drain the FIFO, stop at `nbits` data bits."""
+    await c.write(LRX + 0, 0x1 | 0x4 | 0x8)
+    it = iter(drive)
+
+    def obs(ch):
+        v = next(it, drive[-1])
+        if isinstance(v, tuple):
+            ch.ext_drive(0, v[0])
+            ch.ext_drive(1, v[1])
+        else:
+            ch.ext_drive(0, v)
+
+    c.observers.append(obs)
+    got = []
+    for _ in range(limit):
+        st = await c.read(LRX + 0)
+        if (st >> 8) & 0xF:
+            got.append(await c.read(LRX + 3))
+        n = await c.read(LRX + 4)
+        if n >= nbits and not (st >> 8) & 0xF:
+            break
+    c.observers.remove(obs)
+    c.ext_drive(0, None)
+    c.ext_drive(1, None)
+    await c.write(LRX + 0, 0x2)
+    st = await c.read(LRX + 0)
+    got += [await c.read(LRX + 3) for _ in range((st >> 8) & 0xF)]
+    return got, await c.read(LRX + 4)
+
+
+def bits_from_bytes(got, n):
+    return [(b >> i) & 1 for b in got for i in range(8)][:n]
+
+
+def limited_run_bits(rng, n, maxrun):
+    out = []
+    while len(out) < n:
+        b = rng.getrandbits(1)
+        if len(out) >= maxrun and all(x == b for x in out[-maxrun:]):
+            b ^= 1
+        out.append(b)
+    return out
+
+
+@cocotb.test()
+async def generic_decoder_other_line_codings(dut):
+    """Line codings NOT used by USB/Ethernet, handled by the same hardware via configuration only."""
+    c = Chip(dut)
+    await c.start()
+    rng = random.Random(181)
+    summary = []
+    # 1) two-phase with the OPPOSITE polarity (high->low = 1), different rate, +-3% sender error
+    await c.write(LRX + 2, 0)
+    for err in (0.0, 0.03, -0.03):
+        await c.write(LRX + 1, cfg(2, 5, 1, 0, 2))
+        await c.write(LRX + 5, 0b10)                              # idle LOW; frame starts when A becomes 1
+        bits = [1] + [rng.getrandbits(1) for _ in range(159)]     # first bit 1 = [high, low]
+        half = []
+        for b in bits:
+            half += [1, 0] if b else [0, 1]                       # inverted two-phase
+        drive = [0] * 80 + paced(half, 5, err) + [0] * 120
+        got, nb, st = await capture(c, drive)
+        rb = bits_from_bytes(got, nb)
+        assert nb == len(bits) and rb == bits, f"inverted two-phase err={err}: {nb} bits vs {len(bits)}"
+        summary.append(("two-phase/inverted", err))
+    # 2) single-pin NRZI where a transition = 1 (opposite of the USB sense), period 25, +-3%
+    for err in (0.0, 0.03, -0.03):
+        await c.write(LRX + 1, cfg(1, 25, 1, 0, 0))              # transition code, invert, 1 pin, no end symbol
+        await c.write(LRX + 5, 0b10)                              # start when A becomes 1
+        bits = limited_run_bits(rng, 200, 5)                      # NRZI(transition=1): runs of 0 = no edges
+        lvl, out = 1, []                                         # continues from the leading start symbol (high)
+        for b in bits:
+            if b:
+                lvl ^= 1
+            out.append(lvl)
+        # first interval must be the start symbol (A high): prepend a leading '1' bit (transition 0->1)
+        drive = [0] * 100 + paced([1] + out, 25, err) + [out[-1]] * 200
+        got, nb = await capture_n(c, drive, 201)
+        rb = bits_from_bytes(got, 201)
+        assert rb[1:] == bits[:len(rb) - 1], f"NRZI(transition=1) err={err}"
+        summary.append(("nrzi/transition=1", err))
+    # 3) plain NRZ (level) stream with edge resynchronisation, +-3%
+    for err in (0.0, 0.03, -0.03):
+        await c.write(LRX + 1, cfg(0, 20, 0, 0, 0))
+        await c.write(LRX + 5, 0b10)
+        bits = [1] + limited_run_bits(rng, 220, 5)                # first bit 1 = the start symbol
+        drive = [0] * 100 + paced(bits, 20, err) + [bits[-1] ^ 1] * 300
+        got, nb = await capture_n(c, drive, 221)
+        rb = bits_from_bytes(got, 221)
+        assert rb == bits[:len(rb)], f"NRZ err={err}"
+        summary.append(("nrz/level", err))
+    # 4) two-pin transition code where, after the start symbol, ONLY pin B ever changes (A stays high), +-3%
+    await c.write(LRX + 2, 0 | (1 << 4))
+    for err in (0.0, 0.03, -0.03):
+        await c.write(LRX + 1, cfg(1, 25, 0, 1, 0))
+        await c.write(LRX + 5, 0b10)                              # start symbol {A,B} = 1,0
+        bits = limited_run_bits(rng, 200, 5)
+        sym, out = 0, []                                          # B level; transition = 0 (no change = 1)
+        for b in bits:
+            if not b:
+                sym ^= 1
+            out.append((1, sym))
+        drive = [(0, 0)] * 100 + paced([(1, 0)] + out, 25, err) + [out[-1]] * 200
+        got, nb = await capture_n(c, drive, 201)
+        rb = bits_from_bytes(got, 201)
+        assert rb[1:] == bits[:len(rb) - 1], f"two-pin, B-only transitions, err={err}"
+        summary.append(("2-pin B-only", err))
+    # 5) single-pin mode with an END symbol whose unused B bit is set (must be ignored)
+    await c.write(LRX + 2, 0)
+    await c.write(LRX + 1, cfg(0, 20, 0, 0, 1))                  # level code, 1 pin, end on a symbol
+    await c.write(LRX + 5, 0b10 | (0b01 << 2))                    # start A=1 ; end A=0 (B bit set but unused)
+    drive = [0] * 100 + [1] * (40 * 20) + [0] * 400
+    got, nbits, st = await capture(c, drive)
+    assert (st >> 1) & 1 and nbits == 40 and got == [0xFF] * 5, f"end symbol in single-pin mode: bits={nbits} bytes={got}"
+    summary.append(("single-pin end symbol", 0))
+    dut._log.info(f"Generic decoder, line codings outside USB/Ethernet (inverted two-phase, transition=1 NRZI, plain NRZ) "
+                  f"all recovered at 0/+-3% sender error: {len(summary)} runs")
