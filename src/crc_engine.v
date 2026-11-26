@@ -7,7 +7,7 @@
 //   0xD0 VALUE  (r/w; read applies refout)    0xD3 POLY (normal form, as in catalogues)
 //   0xD1 DATA   (w: process the low `nbits` bits)
 //   0xD4 CFG    [4:0] width-1  [5] refin  [6] refout  [9:7] nbits-1
-//   0xD2 STATUS [0] busy
+//   0xD2 STATUS [0] busy [1] register is zero.  A block may also push single bits (fv/fbit).
 `default_nettype none
 
 module crc_engine (
@@ -16,6 +16,9 @@ module crc_engine (
     input  wire        we,
     input  wire [11:0] addr,
     input  wire [31:0] wdata,
+    input  wire        fv,  // feed
+    input  wire        fbit,  // feed bit
+    output wire        zero,  // remainder
     output reg  [31:0] rdata
 );
   reg [31:0] crc, poly;  // state
@@ -37,7 +40,9 @@ module crc_engine (
 
   wire in_bit = refin ? dreg[k[2:0]] : dreg[{1'b0, nbm1} - k[2:0]];  // next input bit
   wire top    = crc[wm1];  // register msb
-  wire fb     = top ^ in_bit;  // feedback
+  wire use_f  = fv & ~busy;  // external bit
+  wire fb     = top ^ (use_f ? fbit : in_bit);  // feedback
+  assign zero = (crc == 32'd0);  // remainder
   wire [31:0] nxt = ((crc << 1) & mask) ^ (fb ? (poly & mask) : 32'd0);  // next state
 
   reg [31:0] rev;  // reflected value
@@ -54,7 +59,8 @@ module crc_engine (
       if (w_poly) poly <= wdata;  // poly
       if (w_cfg)  cfg  <= wdata[9:0];  // cfg
       if (w_val && !busy) crc <= wdata & mask;  // seed
-      if (w_data && !busy) begin
+      if (use_f) crc <= nxt;  // fed bit
+      else if (w_data && !busy) begin
         dreg <= wdata[7:0]; k <= 4'd0; busy <= 1'b1;
       end else if (busy) begin
         crc <= nxt;
@@ -66,7 +72,7 @@ module crc_engine (
   always @* begin  // combinational
     case (addr)
       12'h0D0: rdata = refout ? rev_w : crc;
-      12'h0D2: rdata = {31'd0, busy};
+      12'h0D2: rdata = {30'd0, zero, busy};
       12'h0D3: rdata = poly;
       12'h0D4: rdata = {22'd0, cfg};
       default: rdata = 32'd0;

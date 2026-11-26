@@ -12,7 +12,7 @@ on the synthesized gate-level netlist. See `docs/verification.md`.
 | I2C | **master** write/read, repeated START, clock stretching, address/data NACK, arbitration loss; ~100 kHz and ~370 kHz timing. **Target** (wide lane): write role and read role, address match, ACK/NACK, repeated START, STOP | test_i2c, test_wide |
 | JTAG | master: TAP walk, IDCODE, IR scan, 16-bit DR write+readback, BYPASS | test_more |
 | SWD | host: line reset, **JTAG-to-SWD switch sequence (0xE79E)**, DPIDR, CTRL/STAT write+read, SELECT, data-parity rejection, WAIT/FAULT | test_swd, test_final |
-| CAN | TX 1 Mb/s, standard **and extended 29-bit** IDs: ACK seen/missing, CRC-15, bit stuffing, arbitration won/lost (incl. std vs ext), bit error detection; **listen-only RX** (raw capture at the sample point + software destuff/CRC; no ACK generated) | test_can, test_final |
+| CAN | TX 1 Mb/s, standard **and extended 29-bit** IDs: ACK seen/missing, CRC-15, bit stuffing, arbitration won/lost (incl. std vs ext), bit error detection; **listen-only RX**; **full RX with ACK and error frames** (receiver at 75 % sample point, hardware destuff + CRC-15, ACK slot driven when the CRC is good, CRC-error and stuff-error flags), checked against the third-party `canframe.py` | test_can, test_can_ref, test_can_rx, test_final |
 | PS/2 | device->host TX, odd parity | test_extra |
 | 1-Wire | master: reset/presence, WRITE 0x33, READ 64-bit ROM, CRC-8 checked by the chip's CRC unit | test_more |
 | USB low-speed | **TX** (tokens, handshake, data, CRC5/CRC16, bit stuffing, EOP) and **RX** with **hardware clock recovery** (NRZI decode, EOP, bit count; stuffing removed in software; sender error up to +-6% tolerated) | test_extra, test_linerx |
@@ -29,7 +29,6 @@ on the synthesized gate-level netlist. See `docs/verification.md`.
 | Chip area | 68% of 8x4 before place-and-route after adding the wide lane and the line receiver: see docs/verification.md for the levers |
 | I2C 10-bit addressing, SMBus | Host-level byte sequences only; not tested |
 | SWD AP accesses, multi-drop | Not modelled |
-| CAN receive **with ACK**, error frames, remote frames | ACK slot position depends on frame length (DLC + stuffing) which the lane cannot compute in real time; error frames not built |
 | Timing closure at 60 MHz | Needs place-and-route (Tiny Tapeout CI) |
 
 Measured limits: SPI master half-period >= 4 clocks; SPI slave >= 8 clocks;
@@ -48,3 +47,6 @@ probe exposed the missing time-measurement primitive, now added generically (`CA
 * **Edge detectors:** two programmable detectors; the I2C target is just one configuration of them.
 * **SERV generator (`fw/gen.c`):** a library of *example* programs (Jane Street asks for example programs); it is not
   part of the protocol-agnostic architecture claim.
+
+CAN receive with ACK: not covered are form errors, error counters / passive / bus-off, overload frames, remote frames
+and receiving while transmitting.  Verified at RTL and on the synthesized gate-level netlist.

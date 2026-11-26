@@ -112,6 +112,9 @@ module tt_um_protoemu (  // module
   reg  [11:0] lane_in;  // inputs
   reg  [13:0] phys_out, phys_oe;  // pads
   wire [13:0] phys_in;  // pads
+  wire lrx_cv, lrx_cb, lrx_cz;  // feed
+  wire lrx_ro, lrx_re;  // reply
+  wire [3:0] lrx_sr;  // select
 
   assign phys_in = {phys_out[13:11], ui_in[7:5], uio_in};  // pads
 
@@ -131,6 +134,10 @@ module tt_um_protoemu (  // module
           phys_out[k] = phys_out[k] | lx_out[s];
           phys_oe[k]  = phys_oe[k]  | lx_oe[s];
         end
+      end
+      if (lrx_sr == k) begin
+        phys_out[k] = phys_out[k] | lrx_ro;
+        phys_oe[k]  = phys_oe[k]  | lrx_re;
       end
     end
     for (s = 0; s < 12; s = s + 1) begin
@@ -185,7 +192,7 @@ module tt_um_protoemu (  // module
   // -------------------------------------------------------------------- CRC
   wire [31:0] crc_rdata;  // readback
   crc_engine u_crc (.clk(clk), .rst_n(rst_n), .we(bus_we), .addr(bus_addr),  // instance
-                 .wdata(bus_wdata), .rdata(crc_rdata));
+                 .wdata(bus_wdata), .fv(lrx_cv), .fbit(lrx_cb), .zero(lrx_cz), .rdata(crc_rdata));
 
   // ------------------------------------------------------------ wide lane
   wire [31:0] lx_rdata;  // readback
@@ -202,7 +209,8 @@ module tt_um_protoemu (  // module
                 .addr(bus_addr[3:0]), .wdata(bus_wdata), .rdata(lrx_rdata),
                 .a_in((lrx_sa < 4'd14) ? phys_in[lrx_sa] : 1'b0),
                 .b_in((lrx_sb < 4'd14) ? phys_in[lrx_sb] : 1'b0),
-                .sel_a(lrx_sa), .sel_b(lrx_sb));
+                .crc_zero(lrx_cz), .crc_v(lrx_cv), .crc_b(lrx_cb), .rep_out(lrx_ro), .rep_oe(lrx_re),
+                .sel_a(lrx_sa), .sel_b(lrx_sb), .sel_r(lrx_sr));
 
   // ------------------------------------------------------------ read mux
   always @* begin  // combinational

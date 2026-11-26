@@ -13,7 +13,7 @@ N = 60      # 1 Mbit/s at 60 MHz
 LB = uasm.assemble(P.can_tx(N)).labels
 
 
-async def can_send(c, ident, data, node=None, ack=True, force_bit=None, ext=False):
+async def can_send(c, ident, data, node=None, ack=True, force_bit=None, ext=False, trace=None):
     """Chip transmits (lane0: TX uio0, RX uio1).  The bus = chip TX AND node TX."""
     fifo, stuffed = PR.can_tx_stream(ident, data, ext=ext)
     await c.load(0, P.can_tx(N), chain=False)
@@ -29,6 +29,8 @@ async def can_send(c, ident, data, node=None, ack=True, force_bit=None, ext=Fals
         node.tick(bus)
         bus = chip_tx & node.tx
         dec.feed(bus)
+        if trace is not None:
+            trace.append(bus)
         ch.ext_drive(1, bus)               # RX pin: what the transceiver reports
 
     c.observers.append(obs)

@@ -78,3 +78,13 @@ place-and-route; if routing/timing fails, first levers are: 2 lanes instead
 of 3 (-~1.2K flops), RAM 128 B -> 64 B, mailbox 8 -> 6 words.
 **Not verified yet:** place-and-route, timing closure, gate-level simulation
 (the Tiny Tapeout CI flow runs them).
+
+## CAN receive (ACK + error frames) and the generic stages
+- `test_can_rx`: 4 tests - 25+ third-party reference frames at 1 Mb/s and 500 kb/s (std + ext, worst-case stuffing),
+  ACK slot position/length checked to 0-5 clocks, exact bit count, TXD idle drive, CRC-error flag, stuff-error flag
+  (header and in-frame), sample-point register. `test_can_ref`: transmit waveform equals `canframe.py` bit for bit.
+- `test_stuff_generic`: the same stuff filter used HDLC-style and USB-style.
+- Mutation testing of `linerx.v`: 33/33 killed (18 new mutants for the stuff filter, CRC feed, reply sequencer, sample
+  point, idle-run end). Lane 27/27, wide lane 32/32.
+- Gate-level simulation of the synthesized netlist passes test_smoke, test_can_rx, test_stuff_generic, test_linerx, test_crc.
+- Area after the change: 669,270 um2 (was 657,896).
