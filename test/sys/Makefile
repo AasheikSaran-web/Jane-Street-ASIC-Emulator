@@ -6,5 +6,5 @@ SERV_V = serv_aligner.v serv_alu.v serv_bufreg.v serv_bufreg2.v serv_compdec.v s
 VERILOG_SOURCES = $(CURDIR)/tb_chip.v $(SRC)/lane.v $(SRC)/host_if.v $(SRC)/crc_engine.v $(LINERX_V) $(SRC)/lanex.v $(addprefix $(SRC)/,$(SERV_V)) $(SRC)/project.v
 TOPLEVEL = tb_chip
 COCOTB_TEST_MODULES ?= test_basic
-export PYTHONPATH := $(CURDIR)/../../tools:$(CURDIR)
+export PYTHONPATH := $(CURDIR)/../../tools:$(CURDIR)$(if $(TP_SITE),:$(TP_SITE))
 include $(shell cocotb-config --makefiles)/Makefile.sim

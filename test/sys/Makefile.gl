@@ -7,5 +7,5 @@ COMPILE_ARGS += -DFUNCTIONAL -DSIM -DUNIT_DELAY=\#0
 SIM_BUILD = sim_build/gl
 TOPLEVEL = tb_chip
 COCOTB_TEST_MODULES ?= test_smoke
-export PYTHONPATH := $(CURDIR)/../../tools:$(CURDIR)
+export PYTHONPATH := $(CURDIR)/../../tools:$(CURDIR)$(if $(TP_SITE),:$(TP_SITE))
 include $(shell cocotb-config --makefiles)/Makefile.sim

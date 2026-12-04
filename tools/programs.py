@@ -318,7 +318,7 @@ def onewire_write():
 pre:  p0=Z pop iload=8
 lo:   p0=L hold=6
 bit:  p0=H shift hold=52 idec
-rcv:  p0=Z hold=2 cond=iter_nz goto=lo
+rcv:  p0=Z hold=4 cond=iter_nz goto=lo
 more: p0=Z cond=txf_ne goto=pre
 end:  p0=Z cond=halt
 """
@@ -330,7 +330,7 @@ def onewire_read():
 pre:  p0=Z pop iload=8
 lo:   p0=L hold=3
 rel:  p0=Z hold=9 sample
-slot: p0=Z hold=48 idec cond=iter_nz goto=lo
+slot: p0=Z hold=50 idec cond=iter_nz goto=lo
 done: p0=Z push cond=txf_ne goto=pre
 end:  p0=Z cond=halt
 """

@@ -1,0 +1,16 @@
+# Independent (third-party) reference code used by test/sys/test_tp_*.py.  None of it is part of the design.
+# Install with:  .venv/bin/pip install --no-deps cocotbext-uart cocotbext-spi cocotbext-i2c cocotbext-jtag cocotb-bus
+#                .venv/bin/pip install crccheck crcmod scapy pysigrok pysigrok-libsigrokdecode
+# (--no-deps for the cocotbext packages so they do not replace the cocotb 2.x already in the venv)
+cocotbext-uart      # Alex Forencich, MIT       - UART source/sink models
+cocotbext-spi       # Spencer Chang, MIT        - SPI master and slave models
+cocotbext-i2c       # Alex Forencich, MIT       - I2C master and memory models
+cocotbext-jtag      # Daxzio, MIT               - JTAG monitor (independent TAP state machine)
+cocotb-bus          # cocotb project, BSD       - needed by cocotbext-jtag
+crccheck            # Martin Scharrer, MIT      - ~195 CRC algorithms
+crcmod              # Raymond Hettinger, MIT    - predefined CRCs
+scapy               # Philippe Biondi, GPL-2    - Ethernet/IP/UDP frame builder and dissector
+pysigrok            # GPL-3+                    - sigrok decoder runtime
+pysigrok-libsigrokdecode  # GPL-3+           - the sigrok protocol decoders (SWD, 1-Wire, PS/2, I2S, CAN, USB, I2C, UART, DMX512, WS281x)
+# Vendored (unmodified, license files alongside): tools/third_party/canframe.py (Kent Tindell, MIT),
+#                                                 tools/third_party/valentyusb (Luke Valenty, BSD-3)
