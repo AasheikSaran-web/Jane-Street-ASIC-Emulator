@@ -1,7 +1,7 @@
 # Tiny Tapeout project information
 project:
   title:        "Protocol Emulator (microcode lanes)"      # Project title
-  author:       ""      # TODO: fill in      # Your name
+  author:       "Aasheik Saran"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
   description:  "Reprogrammable protocol emulator: 3 horizontal-microcode lanes, programmable pin crossbar, programmable-polynomial CRC"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
