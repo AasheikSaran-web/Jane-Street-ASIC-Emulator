@@ -32,6 +32,7 @@ class LaneXModel:
         self.reset()
 
     def reset(self):
+        self.cq = (0, 0, 0, 0, 0)
         self.tick_div, self.pincfg = 1, 0
         self.idle_out = self.idle_oe = self.konst = 0
         self.running = self.done = 0
@@ -84,6 +85,9 @@ class LaneXModel:
         c_flush = w_ctrl and (wdata >> 2) & 1
         c_clear = w_ctrl and (wdata >> 3) & 1
         c_idle = w_ctrl and (wdata >> 4) & 1
+        raw = tuple(int(bool(x)) for x in (c_start, c_abort, c_flush, c_clear, c_idle))
+        c_start, c_abort, c_flush, c_clear, c_idle = self.cq
+        self.cq = raw
         data_base, sample_base, od_data = self.pincfg & 7, (self.pincfg >> 3) & 7, (self.pincfg >> 6) & 1
 
         cw = self.cw

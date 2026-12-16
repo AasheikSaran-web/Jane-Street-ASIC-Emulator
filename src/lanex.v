@@ -73,11 +73,20 @@ module lanex (  // module
   wire w_tx   = we & is_csr & (addr[4:0] == 5'd4);  // push
   wire w_const= we & is_csr & (addr[4:0] == 5'd5);  // write
   wire r_rx   = re & is_csr & (addr[4:0] == 5'd4);  // pop
-  wire c_start = w_ctrl & wdata[0];  // start
-  wire c_abort = w_ctrl & wdata[1];  // abort
-  wire c_flush = w_ctrl & wdata[2];  // flush
-  wire c_clear = w_ctrl & wdata[3];  // clear
-  wire c_idle  = w_ctrl & wdata[4];  // idle
+  wire c_start_w = w_ctrl & wdata[0];  // start
+  wire c_abort_w = w_ctrl & wdata[1];  // abort
+  wire c_flush_w = w_ctrl & wdata[2];  // flush
+  wire c_clear_w = w_ctrl & wdata[3];  // clear
+  wire c_idle_w  = w_ctrl & wdata[4];  // idle
+  reg  c_start, c_abort, c_flush, c_clear, c_idle;  // pipeline
+  always @(posedge clk) begin  // sequential
+    if (!rst_n) begin  // reset
+      c_start <= 1'b0; c_abort <= 1'b0; c_flush <= 1'b0; c_clear <= 1'b0; c_idle <= 1'b0;  // pipeline
+    end else begin
+      c_start <= c_start_w; c_abort <= c_abort_w; c_flush <= c_flush_w;  // pipeline
+      c_clear <= c_clear_w; c_idle <= c_idle_w;  // pipeline
+    end
+  end
 
   reg [31:0] status_w;  // status
   always @* begin  // combinational
