@@ -18,3 +18,5 @@ test/**/results.xml
 test/**/*.fst
 __pycache__/
 tt/
+.venv
+harden_run*.log
