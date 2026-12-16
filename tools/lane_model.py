@@ -35,6 +35,7 @@ class LaneModel:
         self.mem = [0] * 16
 
     def reset(self):
+        self.cq = (0, 0, 0, 0, 0)
         self.tick_div = 1
         self.pincfg = 0
         self.idle_out = 0
@@ -112,6 +113,9 @@ class LaneModel:
         c_flush = w_ctrl and ((wdata >> 2) & 1)
         c_clear = w_ctrl and ((wdata >> 3) & 1)
         c_idle = w_ctrl and ((wdata >> 4) & 1)
+        raw = tuple(int(bool(x)) for x in (c_start, c_abort, c_flush, c_clear, c_idle))
+        c_start, c_abort, c_flush, c_clear, c_idle = self.cq
+        self.cq = raw
 
         data_pin = self.pincfg & 3
         sample_pin = (self.pincfg >> 2) & 3

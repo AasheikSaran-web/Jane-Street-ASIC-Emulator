@@ -73,11 +73,20 @@ module lanex (  // module
   wire w_tx   = we & is_csr & (addr[4:0] == 5'd4);  // push
   wire w_const= we & is_csr & (addr[4:0] == 5'd5);  // write
   wire r_rx   = re & is_csr & (addr[4:0] == 5'd4);  // pop
-  wire c_start = w_ctrl & wdata[0];  // start
-  wire c_abort = w_ctrl & wdata[1];  // abort
-  wire c_flush = w_ctrl & wdata[2];  // flush
-  wire c_clear = w_ctrl & wdata[3];  // clear
-  wire c_idle  = w_ctrl & wdata[4];  // idle
+  wire c_start_w = w_ctrl & wdata[0];  // start
+  wire c_abort_w = w_ctrl & wdata[1];  // abort
+  wire c_flush_w = w_ctrl & wdata[2];  // flush
+  wire c_clear_w = w_ctrl & wdata[3];  // clear
+  wire c_idle_w  = w_ctrl & wdata[4];  // idle
+  reg  c_start, c_abort, c_flush, c_clear, c_idle;  // pipeline
+  always @(posedge clk) begin  // sequential
+    if (!rst_n) begin  // reset
+      c_start <= 1'b0; c_abort <= 1'b0; c_flush <= 1'b0; c_clear <= 1'b0; c_idle <= 1'b0;  // pipeline
+    end else begin
+      c_start <= c_start_w; c_abort <= c_abort_w; c_flush <= c_flush_w;  // pipeline
+      c_clear <= c_clear_w; c_idle <= c_idle_w;  // pipeline
+    end
+  end
 
   reg [31:0] status_w;  // status
   always @* begin  // combinational
@@ -279,8 +288,6 @@ module lanex (  // module
       if (w_const) konst <= wdata[7:0];  // constant
       if (we & is_csr & (addr[4:0] == 5'd8)) ev0cfg <= wdata[9:0];  // detector
       if (we & is_csr & (addr[4:0] == 5'd9)) ev1cfg <= wdata[9:0];  // detector
-      if (we & is_lo) mlo[addr[4:0]] <= wdata;
-      if (we & is_hi) mhi[addr[4:0]] <= wdata[15:0];
 
       if (c_abort) begin
         running <= 1'b0; done <= 1'b0; pout <= idle_out; poe <= idle_oe;  // active
@@ -324,5 +331,25 @@ module lanex (  // module
       end
     end
   end
+  // ------------------------------------------------------------- tables
+`ifdef FPGA
+  always @(posedge clk) begin  // ungated
+    if (rst_n & we & is_lo) mlo[addr[4:0]] <= wdata;
+    if (rst_n & we & is_hi) mhi[addr[4:0]] <= wdata[15:0];
+  end
+`else
+  genvar gk;  // generate
+  generate  // generate
+    for (gk = 0; gk < 32; gk = gk + 1) begin : g_tab
+      wire g_mlo;  // gated
+      clkgate u_mlo (.clk(clk), .en(rst_n & we & is_lo & (addr[4:0] == gk)), .te(1'b0), .gclk(g_mlo));  // gate
+      always @(posedge g_mlo) mlo[gk] <= wdata;  // write
+      wire g_mhi;  // gated
+      clkgate u_mhi (.clk(clk), .en(rst_n & we & is_hi & (addr[4:0] == gk)), .te(1'b0), .gclk(g_mhi));  // gate
+      always @(posedge g_mhi) mhi[gk] <= wdata[15:0];  // write
+    end
+  endgenerate  // generate
+`endif
+
 endmodule
 `default_nettype wire
