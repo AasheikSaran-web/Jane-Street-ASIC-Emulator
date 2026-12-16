@@ -29,8 +29,16 @@ module lanex (  // module
     output wire [7:0]  pin_out,  // drive
     output wire [7:0]  pin_oe  // enable
 );
-  reg [31:0] mlo [0:31];  // table
-  reg [15:0] mhi [0:31];  // table
+`ifdef FPGA
+  reg  [31:0] mlo [0:31];  // table
+`else
+  wire [31:0] mlo [0:31];  // table
+`endif
+`ifdef FPGA
+  reg  [15:0] mhi [0:31];  // table
+`else
+  wire [15:0] mhi [0:31];  // table
+`endif
   reg [15:0] tick_div;  // divider
   reg [15:0] pincfg;      // [2:0] data base [5:3] sample base [6] od_data
   reg [7:0]  idle_out, idle_oe, konst;  // idle
@@ -343,10 +351,14 @@ module lanex (  // module
     for (gk = 0; gk < 32; gk = gk + 1) begin : g_tab
       wire g_mlo;  // gated
       clkgate u_mlo (.clk(clk), .en(rst_n & we & is_lo & (addr[4:0] == gk)), .te(1'b0), .gclk(g_mlo));  // gate
-      always @(posedge g_mlo) mlo[gk] <= wdata;  // write
+      reg [31:0] q_mlo;  // entry
+      always @(posedge g_mlo) q_mlo <= wdata;  // write
+      assign mlo[gk] = q_mlo;  // read
       wire g_mhi;  // gated
       clkgate u_mhi (.clk(clk), .en(rst_n & we & is_hi & (addr[4:0] == gk)), .te(1'b0), .gclk(g_mhi));  // gate
-      always @(posedge g_mhi) mhi[gk] <= wdata[15:0];  // write
+      reg [15:0] q_mhi;  // entry
+      always @(posedge g_mhi) q_mhi <= wdata[15:0];  // write
+      assign mhi[gk] = q_mhi;  // read
     end
   endgenerate  // generate
 `endif

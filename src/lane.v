@@ -49,7 +49,11 @@ module lane (  // module
 );
 
   // ---------------------------------------------------------------- state
-  reg [31:0] mem [0:15];  // table
+`ifdef FPGA
+  reg  [31:0] mem [0:15];  // table
+`else
+  wire [31:0] mem [0:15];  // table
+`endif
   reg [15:0] tick_div;  // divider
   reg [15:0] pincfg;     // [1:0] data pin [3:2] sample pin [5:4] comp pin
                          // [6] comp_en [7] par_odd [8] od_data
@@ -345,7 +349,9 @@ module lane (  // module
     for (gk = 0; gk < 16; gk = gk + 1) begin : g_tab
       wire g_mem;  // gated
       clkgate u_mem (.clk(clk), .en(rst_n & we & is_imem & (addr[3:0] == gk)), .te(1'b0), .gclk(g_mem));  // gate
-      always @(posedge g_mem) mem[gk] <= wdata;  // write
+      reg [31:0] q_mem;  // entry
+      always @(posedge g_mem) q_mem <= wdata;  // write
+      assign mem[gk] = q_mem;  // read
     end
   endgenerate  // generate
 `endif
