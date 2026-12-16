@@ -261,7 +261,6 @@ module lane (  // module
       if (w_div)  tick_div <= wdata[15:0];
       if (w_cfg)  pincfg   <= wdata[15:0];
       if (w_idle) begin idle_out <= wdata[3:0]; idle_oe <= wdata[7:4]; end
-      if (we & is_imem) mem[addr[3:0]] <= wdata;
 
       // ---- step engine
       if (c_abort) begin
@@ -334,6 +333,22 @@ module lane (  // module
       end
     end
   end
+
+  // ------------------------------------------------------------- tables
+`ifdef FPGA
+  always @(posedge clk) begin  // ungated
+    if (rst_n & we & is_imem) mem[addr[3:0]] <= wdata;
+  end
+`else
+  genvar gk;  // generate
+  generate  // generate
+    for (gk = 0; gk < 16; gk = gk + 1) begin : g_tab
+      wire g_mem;  // gated
+      clkgate u_mem (.clk(clk), .en(rst_n & we & is_imem & (addr[3:0] == gk)), .te(1'b0), .gclk(g_mem));  // gate
+      always @(posedge g_mem) mem[gk] <= wdata;  // write
+    end
+  endgenerate  // generate
+`endif
 
 endmodule
 `default_nettype wire

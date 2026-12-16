@@ -61,6 +61,7 @@ def main():
     script = abc_script(a.strategy, a.out, buffering=a.buffering)
     dont = " ".join("-dont_use " + c for c in a.exclude.split())
     ys = f"""
+read_liberty -lib {lib}
 read_verilog -sv -D__pnr__ -D__librelane__ {' '.join(files)}
 hierarchy -check -top {a.top}
 proc

@@ -288,8 +288,6 @@ module lanex (  // module
       if (w_const) konst <= wdata[7:0];  // constant
       if (we & is_csr & (addr[4:0] == 5'd8)) ev0cfg <= wdata[9:0];  // detector
       if (we & is_csr & (addr[4:0] == 5'd9)) ev1cfg <= wdata[9:0];  // detector
-      if (we & is_lo) mlo[addr[4:0]] <= wdata;
-      if (we & is_hi) mhi[addr[4:0]] <= wdata[15:0];
 
       if (c_abort) begin
         running <= 1'b0; done <= 1'b0; pout <= idle_out; poe <= idle_oe;  // active
@@ -333,5 +331,25 @@ module lanex (  // module
       end
     end
   end
+  // ------------------------------------------------------------- tables
+`ifdef FPGA
+  always @(posedge clk) begin  // ungated
+    if (rst_n & we & is_lo) mlo[addr[4:0]] <= wdata;
+    if (rst_n & we & is_hi) mhi[addr[4:0]] <= wdata[15:0];
+  end
+`else
+  genvar gk;  // generate
+  generate  // generate
+    for (gk = 0; gk < 32; gk = gk + 1) begin : g_tab
+      wire g_mlo;  // gated
+      clkgate u_mlo (.clk(clk), .en(rst_n & we & is_lo & (addr[4:0] == gk)), .te(1'b0), .gclk(g_mlo));  // gate
+      always @(posedge g_mlo) mlo[gk] <= wdata;  // write
+      wire g_mhi;  // gated
+      clkgate u_mhi (.clk(clk), .en(rst_n & we & is_hi & (addr[4:0] == gk)), .te(1'b0), .gclk(g_mhi));  // gate
+      always @(posedge g_mhi) mhi[gk] <= wdata[15:0];  // write
+    end
+  endgenerate  // generate
+`endif
+
 endmodule
 `default_nettype wire
