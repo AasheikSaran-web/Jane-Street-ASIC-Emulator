@@ -1,14 +1,3 @@
-"""Benchmark of every protocol the chip has a program and an independent reference for.
-
-Same method as test_bench.py (golden-reference loopback, CRC32 compare, suite ->
-test case -> unit test, speed x message-length sweep): a reference model on the
-other end of the pins is the Validator, the chip is the DUT.  A unit test passes
-when the data the reference decoded (or returned) has the same CRC32 as the data
-that was sent, and the reference saw no protocol violation.
-
-For every protocol the report gives the fastest setting at which all unit tests
-pass ("max speed").  Written to bench_all.md (directory BENCH_OUT or cwd).
-"""
 import os
 import random
 import zlib
@@ -26,20 +15,16 @@ import test_extra
 import test_bench
 
 CLK = 60e6
-ROWS = []          # dict(proto, variant, param, n, ok, cycles, note)
-
+ROWS = []
 
 def crc(b):
     return zlib.crc32(bytes(b)) & 0xFFFFFFFF
-
 
 def add(proto, variant, param, n, ok, cycles, note=""):
     ROWS.append(dict(proto=proto, variant=variant, param=param, n=n, ok=bool(ok), cycles=cycles, note=note))
     with open(os.path.join(os.environ.get("BENCH_OUT", os.getcwd()), "bench_rows.jsonl"), "a") as f:
         f.write(repr(ROWS[-1]) + "\n")
 
-
-# ------------------------------------------------------------------------ UART
 @cocotb.test()
 async def bench_uart(dut):
     c = Chip(dut)
@@ -54,8 +39,6 @@ async def bench_uart(dut):
             except Exception as e:
                 add("UART", "echo 8N1", div, n, False, 0, type(e).__name__)
 
-
-# ------------------------------------------------------------------------- SPI
 @cocotb.test()
 async def bench_spi(dut):
     c = Chip(dut)
@@ -75,8 +58,6 @@ async def bench_spi(dut):
                     add("SPI master", "mode %d" % mode, hd, n, False, 0, type(e).__name__)
                 await c.lane_write(test_spi.LANE, R_CTRL, CTRL_ABORT | CTRL_FLUSH | CTRL_CLEAR)
 
-
-# ------------------------------------------------------------------------- I2C
 @cocotb.test()
 async def bench_i2c(dut):
     c = Chip(dut)
@@ -112,8 +93,6 @@ async def bench_i2c(dut):
                 bus.detach()
                 add("I2C master", rw, div, n, ok, c.cycle - t0)
 
-
-# ------------------------------------------------------------------------- CAN
 @cocotb.test()
 async def bench_can(dut):
     c = Chip(dut)
@@ -136,10 +115,7 @@ async def bench_can(dut):
             await c.lane_write(0, R_CTRL, CTRL_ABORT | CTRL_FLUSH | CTRL_CLEAR)
     test_can.N = 60
 
-
-
 async def usb_blind(c, raw, bit):
-    """Push-only pacing: a status poll costs 16 clocks, so polling caps the lane at 4 clocks/bit."""
     levels = PR.usb_nrzi(PR.usb_stuff(raw))
     levels = [0] * ((-len(levels)) % 8) + levels
     full, r, _ = PR.pack_lsb(levels)
@@ -159,8 +135,6 @@ async def usb_blind(c, raw, bit):
     c.observers.clear()
     return dec
 
-
-# ------------------------------------------------------------------- USB / ETH
 @cocotb.test()
 async def bench_usb_eth(dut):
     c = Chip(dut)
@@ -181,7 +155,6 @@ async def bench_usb_eth(dut):
             except Exception as e:
                 add("USB low-speed TX", "DATA0 + CRC16", bit, n, False, 0, type(e).__name__)
             await c.lane_write(0, R_CTRL, CTRL_ABORT | CTRL_FLUSH | CTRL_CLEAR)
-
 
 @cocotb.test()
 async def bench_eth(dut):
@@ -221,9 +194,7 @@ async def bench_eth(dut):
             c.observers.clear()
             await c.lane_write(0, R_CTRL, CTRL_ABORT | CTRL_FLUSH | CTRL_CLEAR)
 
-
-# ---------------------------------------------------------------------- report
-RATE = {  # protocol -> (param meaning, function param -> rate in Hz at CLK)
+RATE = {
     "UART": ("clocks/bit", lambda p: CLK / p, "baud"),
     "SPI master": ("half-period clocks", lambda p: CLK / (2 * p), "SCK Hz"),
     "I2C master": ("div (SCL = clk/4div)", lambda p: CLK / (4 * p), "SCL Hz"),
@@ -232,10 +203,8 @@ RATE = {  # protocol -> (param meaning, function param -> rate in Hz at CLK)
     "10BASE-T TX": ("clocks/half-bit", lambda p: CLK / (2 * p), "bit/s"),
 }
 
-
 def fmt(hz):
     return "%.2f Mb/s" % (hz / 1e6) if hz >= 1e6 else "%.1f kb/s" % (hz / 1e3)
-
 
 @cocotb.test()
 async def zz_report(dut):
@@ -251,11 +220,11 @@ async def zz_report(dut):
             keys.append(k)
     for proto, variant in keys:
         rs = [r for r in ROWS if r["proto"] == proto and r["variant"] == variant]
-        params = sorted({r["param"] for r in rs}, reverse=True)       # slow -> fast
+        params = sorted({r["param"] for r in rs}, reverse=True)
         allpass = [p for p in params if all(r["ok"] for r in rs if r["param"] == p)]
         failing = [p for p in params if not all(r["ok"] for r in rs if r["param"] == p)]
         fast = min(allpass) if allpass else None
-        # fastest setting such that it and every slower one pass
+
         ok_run = None
         for p in params:
             if p in allpass:
@@ -269,10 +238,14 @@ async def zz_report(dut):
             ("%s = %s" % (meaning, ok_run)) if ok_run else "none",
             rate, ("%s" % failing[0] if failing and ok_run != failing[0] else "-") if failing else "-"))
     lines += ["", "## Every unit test", "",
-              "| protocol | variant | setting | length | CRC match | cycles | note |", "|---|---|---|---|---|---|---|"]
+              "| protocol | variant | setting | bytes | CRC match | cycles | time us | line rate Mb/s | goodput Mb/s | note |",
+              "|---|---|---|---|---|---|---|---|---|---|"]
     for r in ROWS:
-        lines.append("| %s | %s | %s | %d | %s | %d | %s |" % (
-            r["proto"], r["variant"], r["param"], r["n"], "yes" if r["ok"] else "NO", r["cycles"], r["note"]))
+        rate = RATE[r["proto"]][1](r["param"]) / 1e6
+        us = r["cycles"] / CLK * 1e6
+        gp = (r["n"] * 8 / (r["cycles"] / CLK) / 1e6) if r["cycles"] else 0.0
+        lines.append("| %s | %s | %s | %d | %s | %d | %.2f | %.3f | %.3f | %s |" % (
+            r["proto"], r["variant"], r["param"], r["n"], "yes" if r["ok"] else "NO", r["cycles"], us, rate, gp, r["note"]))
     md = "\n".join(lines) + "\n"
     out = os.path.join(os.environ.get("BENCH_OUT", os.getcwd()), "bench_all.md")
     with open(out, "w") as f:

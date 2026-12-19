@@ -1,20 +1,3 @@
-"""Loopback benchmark / profile of the chip (UART echo suite).
-
-Method (after the hardware-in-the-loop framework of R. Rossino, Politecnico di
-Torino 2025): a golden reference (the Python line models) is the Validator, the
-chip is the DUT.  Per unit test the Validator sends N random bytes, the DUT
-receives them and echoes them back, and the Validator compares the CRC32 of
-what it sent with the CRC32 of what it decoded from the echo.
-
-  suite      : UART echo, every parameter combination
-  test case  : a fixed bit time (clocks per bit)
-  unit test  : one message length, 1 .. 32 bytes
-
-Per unit test it also records what the NTNU bit-banging study (Solvang 2016)
-compares: how long the engines are busy for the transfer, and how many host bus
-operations it needed.  Results are printed as a table and written to
-bench_uart.md in the working directory.
-"""
 import os
 import random
 import zlib
@@ -26,19 +9,17 @@ import programs as P
 from chiplib import *
 from protocol_models import UartMonitor, uart_levels
 
-RX_LANE, TX_LANE = 0, 1          # RX on lane0 p0 (uio[0]), echo on lane1 p0 (uio[4])
-GAP_BITS = 2                      # idle bits the Validator leaves between frames
+RX_LANE, TX_LANE = 0, 1
+GAP_BITS = 2
 LENGTHS = [1, 2, 3, 4, 8, 16, 32]
-# clocks per bit (even); at 60 MHz: 520 ~ 115 kbaud, 130 ~ 461k, 64 ~ 937k
+
 DIVS = [520, 130, 64, 32, 20, 16]
-MUST_PASS = {520, 130, 64}        # configurations the chip is specified to handle
+MUST_PASS = {520, 130, 64}
 CLK_HZ = 60e6
 
 ROWS = []
 
-
 def active_probe(dut):
-    """Signals that say whether an engine is running (None if not reachable)."""
     probes = []
     for i in (RX_LANE, TX_LANE):
         try:
@@ -46,7 +27,6 @@ def active_probe(dut):
         except Exception:
             probes.append(None)
     return probes
-
 
 async def echo_unit(dut, c, div, data):
     n = len(data)
@@ -104,7 +84,6 @@ async def echo_unit(dut, c, div, data):
     return dict(div=div, n=n, ok=ok, cycles=cycles, act_rx=act[0], act_tx=act[1],
                 host_ops=ops["n"], timing_errors=len(mon.timing_errors), got=len(echoed))
 
-
 def table():
     out = ["| clocks/bit | baud @60 MHz | bytes | CRC match | cycles | us/byte | goodput kB/s | RX engine busy | TX engine busy | host bus ops |",
            "|---|---|---|---|---|---|---|---|---|---|"]
@@ -116,7 +95,6 @@ def table():
             r["div"], round(CLK_HZ / r["div"]), r["n"], "yes" if r["ok"] else "NO (%d/%d frames)" % (r["got"], r["n"]),
             r["cycles"], us, gp, busy(r["act_rx"]), busy(r["act_tx"]), r["host_ops"]))
     return "\n".join(out)
-
 
 @cocotb.test()
 async def uart_echo_loopback_suite(dut):
