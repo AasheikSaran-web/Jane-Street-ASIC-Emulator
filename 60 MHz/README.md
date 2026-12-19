@@ -20,3 +20,8 @@ failures, unit tests pass against the unchanged lane and lane X models.
 Gate-level tests, timing and CI were not run.
 
 To try it, copy `60 MHz/src/*.v` over `src/` and set `CLOCK_PERIOD` to 16.6667.
+
+## Result
+
+CI harden run 8 at 16.67 ns failed: slow-corner WNS -5.39 ns, 99 failing endpoints,
+area 847,862 um2. Do not use this snapshot for submission. See `../attempt-2`.
