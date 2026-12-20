@@ -1,0 +1,78 @@
+--- info.yaml	2026-12-18 21:35:17
++++ info.yaml	2026-12-20 20:15:23
+@@ -21,6 +21,8 @@
+     - "lane.v"
+     - "host_if.v"
+     - "crc_engine.v"
++    - "rst_tree.v"
++    - "rep_reg.v"
+     - "linerx.v"
+     - "lanex.v"
+     - "serv_aligner.v"
+--- test/Makefile	2026-12-16 23:02:29
++++ test/Makefile	2026-12-20 20:15:23
+@@ -6,7 +6,7 @@
+ FST ?= -fst # Use more efficient FST format
+ TOPLEVEL_LANG ?= verilog
+ SRC_DIR = $(CURDIR)/../src
+-PROJECT_SOURCES = clkgate.v lane.v host_if.v crc_engine.v linerx.v lanex.v serv_aligner.v serv_alu.v serv_bufreg.v serv_bufreg2.v serv_compdec.v serv_csr.v serv_ctrl.v serv_decode.v serv_immdec.v serv_mem_if.v serv_rf_if.v serv_rf_ram.v serv_rf_ram_if.v serv_rf_top.v serv_state.v serv_top.v serv_rom.v serv_host.v project.v
++PROJECT_SOURCES = clkgate.v lane.v host_if.v crc_engine.v rst_tree.v rep_reg.v linerx.v lanex.v serv_aligner.v serv_alu.v serv_bufreg.v serv_bufreg2.v serv_compdec.v serv_csr.v serv_ctrl.v serv_decode.v serv_immdec.v serv_mem_if.v serv_rf_if.v serv_rf_ram.v serv_rf_ram_if.v serv_rf_top.v serv_state.v serv_top.v serv_rom.v serv_host.v project.v
+ 
+ ifneq ($(GATES),yes)
+ 
+--- test/sys/Makefile	2026-12-16 23:02:29
++++ test/sys/Makefile	2026-12-20 20:15:23
+@@ -3,7 +3,7 @@
+ SRC = $(CURDIR)/../../src
+ LINERX_V ?= $(SRC)/linerx.v
+ SERV_V = serv_aligner.v serv_alu.v serv_bufreg.v serv_bufreg2.v serv_compdec.v serv_csr.v serv_ctrl.v serv_decode.v serv_immdec.v serv_mem_if.v serv_rf_if.v serv_rf_ram.v serv_rf_ram_if.v serv_rf_top.v serv_state.v serv_top.v serv_rom.v serv_host.v
+-VERILOG_SOURCES = $(CURDIR)/tb_chip.v $(SRC)/clkgate.v $(SRC)/lane.v $(SRC)/host_if.v $(SRC)/crc_engine.v $(LINERX_V) $(SRC)/lanex.v $(addprefix $(SRC)/,$(SERV_V)) $(SRC)/project.v
++VERILOG_SOURCES = $(CURDIR)/tb_chip.v $(SRC)/clkgate.v $(SRC)/lane.v $(SRC)/host_if.v $(SRC)/crc_engine.v $(SRC)/rst_tree.v $(SRC)/rep_reg.v $(LINERX_V) $(SRC)/lanex.v $(addprefix $(SRC)/,$(SERV_V)) $(SRC)/project.v
+ TOPLEVEL = tb_chip
+ COCOTB_TEST_MODULES ?= test_basic
+ export PYTHONPATH := $(CURDIR)/../../tools:$(CURDIR)$(if $(TP_SITE),:$(TP_SITE))
+--- test/lanex/Makefile	2026-12-16 23:02:29
++++ test/lanex/Makefile	2026-12-20 20:15:31
+@@ -1,7 +1,7 @@
+ SIM ?= icarus
+ TOPLEVEL_LANG = verilog
+ LANEX_V ?= $(CURDIR)/../../src/lanex.v
+-VERILOG_SOURCES = $(CURDIR)/tb_lanex.v $(CURDIR)/../../src/clkgate.v $(LANEX_V)
++VERILOG_SOURCES = $(CURDIR)/tb_lanex.v $(CURDIR)/../../src/clkgate.v $(CURDIR)/../../src/rep_reg.v $(LANEX_V)
+ TOPLEVEL = tb_lanex
+ COCOTB_TEST_MODULES = test_lanex_random
+ export PYTHONPATH := $(CURDIR)/../../tools:$(CURDIR)
+--- fpga/Makefile	2026-12-16 23:02:29
++++ fpga/Makefile	2026-12-20 20:15:23
+@@ -2,7 +2,7 @@
+ TOPLEVEL_LANG = verilog
+ SRC = $(CURDIR)/../src
+ SERV_V = serv_aligner.v serv_alu.v serv_bufreg.v serv_bufreg2.v serv_compdec.v serv_csr.v serv_ctrl.v serv_decode.v serv_immdec.v serv_mem_if.v serv_rf_if.v serv_rf_ram.v serv_rf_ram_if.v serv_rf_top.v serv_state.v serv_top.v serv_rom.v serv_host.v
+-VERILOG_SOURCES = $(CURDIR)/tb_fpga.v $(CURDIR)/fpga_core.v $(CURDIR)/uart_bridge.v $(SRC)/clkgate.v $(SRC)/lane.v $(SRC)/host_if.v $(SRC)/crc_engine.v $(SRC)/linerx.v $(SRC)/lanex.v $(addprefix $(SRC)/,$(SERV_V)) $(SRC)/project.v
++VERILOG_SOURCES = $(CURDIR)/tb_fpga.v $(CURDIR)/fpga_core.v $(CURDIR)/uart_bridge.v $(SRC)/clkgate.v $(SRC)/lane.v $(SRC)/host_if.v $(SRC)/crc_engine.v $(SRC)/rst_tree.v $(SRC)/rep_reg.v $(SRC)/linerx.v $(SRC)/lanex.v $(addprefix $(SRC)/,$(SERV_V)) $(SRC)/project.v
+ TOPLEVEL = tb_fpga
+ COCOTB_TEST_MODULES ?= test_bridge
+ export PYTHONPATH := $(CURDIR)/../tools:$(CURDIR)
+--- test/sys/chiplib.py	2026-11-26 00:12:17
++++ test/sys/chiplib.py	2026-12-20 20:14:47
+@@ -32,7 +32,8 @@
+         for _ in range(5):
+             await RisingEdge(self.dut.clk)
+         self.dut.rst_n.value = 1
+-        await RisingEdge(self.dut.clk)
++        for _ in range(4):
++            await RisingEdge(self.dut.clk)
+         cocotb.start_soon(self._observer_loop())
+ 
+     async def _observer_loop(self):
+--- src/user_config.json	2026-12-16 23:02:29
++++ src/user_config.json	2026-12-20 20:15:48
+@@ -5,6 +5,8 @@
+     "dir::lane.v",
+     "dir::host_if.v",
+     "dir::crc_engine.v",
++    "dir::rst_tree.v",
++    "dir::rep_reg.v",
+     "dir::linerx.v",
+     "dir::lanex.v",
+     "dir::serv_aligner.v",
